@@ -6,11 +6,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     globals: true,
-    environmentMatchGlobs: [
-      ['__tests__/components/**/*.test.tsx', 'happy-dom'],
-      ['__tests__/api/**/*.test.ts', 'node'],
-      ['__tests__/lib/**/*.test.ts', 'node'],
-    ],
+    environment: 'node',
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov'],

@@ -4,7 +4,7 @@ import { requireRole } from '@/lib/auth'
 import { TagCreateSchema } from '@/lib/validators'
 import { generateSlug } from '@/lib/markdown'
 
-export async function GET() {
+export async function GET(_req: Request) {
   const authError = await requireRole('viewer')
   if (authError) return authError
 

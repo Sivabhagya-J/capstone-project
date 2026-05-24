@@ -1,3 +1,23 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Rendered markdown output */
+.prose-content { line-height: 1.75; color: #1f2937; font-size: 0.9375rem; }
+.prose-content h1 { font-size: 1.75rem; font-weight: 700; margin: 1.5rem 0 0.75rem; color: #111827; }
+.prose-content h2 { font-size: 1.375rem; font-weight: 600; margin: 1.5rem 0 0.5rem; color: #111827; }
+.prose-content h3 { font-size: 1.125rem; font-weight: 600; margin: 1.25rem 0 0.5rem; color: #111827; }
+.prose-content p { margin: 0.75rem 0; }
+.prose-content p.spacer { margin: 0.25rem 0; }
+.prose-content ul { list-style-type: disc; padding-left: 1.5rem; margin: 0.75rem 0; }
+.prose-content ol { list-style-type: decimal; padding-left: 1.5rem; margin: 0.75rem 0; }
+.prose-content li { margin: 0.3rem 0; }
+.prose-content code { background: #f3f4f6; padding: 0.1em 0.35em; border-radius: 0.25rem; font-size: 0.875em; font-family: ui-monospace, monospace; }
+.prose-content pre { background: #1e293b; color: #e2e8f0; padding: 1rem 1.25rem; border-radius: 0.5rem; overflow-x: auto; margin: 1rem 0; font-size: 0.875rem; }
+.prose-content pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+.prose-content blockquote { border-left: 3px solid #d1d5db; padding-left: 1rem; color: #6b7280; margin: 0.75rem 0; }
+.prose-content a { color: #2563eb; text-decoration: underline; }
+.prose-content a:hover { color: #1d4ed8; }
+.prose-content strong { font-weight: 600; }
+.prose-content em { font-style: italic; }
+.prose-content hr { border: none; border-top: 1px solid #e5e7eb; margin: 1.5rem 0; }
