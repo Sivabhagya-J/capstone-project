@@ -1,0 +1,78 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Three additive roles: viewer < editor < admin
+enum Role {
+  viewer
+  editor
+  admin
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  // Never return this field in API responses — always use select: { password: false }
+  password  String
+  role      Role     @default(viewer)
+  createdAt DateTime @default(now())
+
+  articles  Article[]
+  revisions Revision[]
+}
+
+model Article {
+  id        String   @id @default(cuid())
+  title     String
+  // Auto-generated from title at creation, URL-safe, never editable by client
+  slug      String   @unique
+  content   String
+  authorId  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  author    User         @relation(fields: [authorId], references: [id])
+  tags      ArticleTag[]
+  revisions Revision[]
+
+  // searchVector tsvector is added as a raw SQL migration in Phase 5 (full-text search)
+  // ALTER TABLE "Article" ADD COLUMN "searchVector" tsvector
+  //   GENERATED ALWAYS AS (to_tsvector('english', coalesce(title,'') || ' ' || coalesce(content,''))) STORED;
+  // CREATE INDEX articles_search_idx ON "Article" USING GIN ("searchVector");
+}
+
+model Tag {
+  id       String       @id @default(cuid())
+  name     String       @unique
+  slug     String       @unique
+  articles ArticleTag[]
+}
+
+// Explicit join table for Article <-> Tag many-to-many
+model ArticleTag {
+  articleId String
+  tagId     String
+
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  tag     Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([articleId, tagId])
+}
+
+// Append-only: one row per save. Stores full content snapshot (not a diff).
+model Revision {
+  id        String   @id @default(cuid())
+  content   String
+  createdAt DateTime @default(now())
+  articleId String
+  authorId  String
+
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  author  User    @relation(fields: [authorId], references: [id])
+}
