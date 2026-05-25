@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "C:/i2i-ai-dev-certification-exercises/ai-dev-certification-exercises/my-capstone/docs/import-samples"
+      ]
+    }
+  }
+}

@@ -408,3 +408,75 @@ npm run start          # next start (serves production build, port 3000)
 ```
 
 GitHub Actions CI order: `tsc --noEmit` → `eslint` → `vitest run` → `next build` → `npm audit --audit-level=high` → deploy.
+
+---
+
+## 8. MCP Integration
+
+TeamWiki uses the **Filesystem MCP server** to bulk-import existing Markdown documents into the database. This covers the "team migrating from a file-based wiki" use case — triggered from Claude Code, not from the UI.
+
+### Configuration
+
+Two files control MCP in this project:
+
+**`.mcp.json`** (project root) — declares the server:
+
+```json
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "<absolute-path-to-import-dir>"]
+    }
+  }
+}
+```
+
+Replace `<absolute-path-to-import-dir>` with the directory containing `.md` files to import. The repo ships with `docs/import-samples/` as a ready-made demo directory.
+
+**`.claude/settings.local.json`** — must NOT list `"filesystem"` in `disabledMcpjsonServers` for the server to activate.
+
+### Import flow
+
+```
+Claude Code (MCP client)
+  │
+  ├─ list_directory(importDir)     → ["git-best-practices.md", ...]
+  ├─ read_file("git-best-practices.md")  → "# Git Best Practices\n..."
+  │
+  └─ POST /api/import              → { item: Article }
+       { title: "Git Best Practices", content: "...", authorEmail: "alice@example.com" }
+```
+
+### API endpoint
+
+`POST /api/import` — admin-only, used exclusively by the MCP import flow:
+
+| Field | Required | Description |
+|---|---|---|
+| `title` | yes | Article title; also used to detect duplicates |
+| `content` | yes | Full Markdown body |
+| `authorEmail` | no | Resolved to a User; falls back to the session admin |
+
+Returns `201 { item: Article }` on creation, `200 { item: Article, skipped: true }` if an article with that title already exists. Running the same import twice is safe.
+
+### Running the import
+
+With the dev server running (`npm run dev`) and Claude Code open in this project:
+
+```
+Use the filesystem MCP list_directory tool to list docs/import-samples,
+then read each .md file and POST it to http://localhost:3000/api/import
+with title = filename (without .md) and the file content.
+Log in as alice@example.com first to set the session cookie.
+```
+
+### Sample import files
+
+Three ready-to-import documents live in `docs/import-samples/`:
+
+| File | Article title |
+|---|---|
+| `git-best-practices.md` | Git Best Practices |
+| `api-design-guidelines.md` | API Design Guidelines |
+| `dev-environment-setup.md` | Developer Environment Setup |
