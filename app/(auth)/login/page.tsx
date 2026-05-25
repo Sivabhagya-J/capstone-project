@@ -1,9 +1,13 @@
 'use client'
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import Link from 'next/link'
+import { useRouter, useSearchParams } from 'next/navigation'
 
 export default function LoginPage() {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const from = searchParams.get('from') ?? '/articles'
+
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -24,7 +28,7 @@ export default function LoginPage() {
         setError(data.error ?? 'Login failed')
         return
       }
-      router.push('/articles')
+      router.push(from)
       router.refresh()
     } catch {
       setError('Network error — please try again.')
@@ -85,7 +89,14 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <p className="mt-5 text-xs text-gray-400 text-center">
+        <p className="mt-5 text-sm text-gray-500 text-center">
+          Don&apos;t have an account?{' '}
+          <Link href="/register" className="text-blue-600 hover:underline font-medium">
+            Create one
+          </Link>
+        </p>
+
+        <p className="mt-3 text-xs text-gray-400 text-center">
           Demo: alice@example.com / password123
         </p>
       </div>
