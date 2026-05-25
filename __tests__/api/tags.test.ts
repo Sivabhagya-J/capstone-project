@@ -135,6 +135,31 @@ describe('PUT /api/tags/:id', () => {
     const res = await updateTag(idReq('PUT', 'nope', { name: 'X' }), { params: Promise.resolve({ id: 'nope' }) })
     expect(res.status).toBe(404)
   })
+
+  it('returns 400 for invalid PUT body (empty name)', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockTag.findUnique.mockResolvedValue(SAMPLE_TAG as any)
+
+    const res = await updateTag(idReq('PUT', 't1', { name: '' }), { params: Promise.resolve({ id: 't1' }) })
+    expect(res.status).toBe(400)
+  })
+
+  it('returns 400 when name field is missing', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockTag.findUnique.mockResolvedValue(SAMPLE_TAG as any)
+
+    const res = await updateTag(idReq('PUT', 't1', {}), { params: Promise.resolve({ id: 't1' }) })
+    expect(res.status).toBe(400)
+  })
+
+  it('returns 500 on DB error', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockTag.findUnique.mockResolvedValue(SAMPLE_TAG as any)
+    mockTag.update.mockRejectedValue(new Error('DB error'))
+
+    const res = await updateTag(idReq('PUT', 't1', { name: 'Eng' }), { params: Promise.resolve({ id: 't1' }) })
+    expect(res.status).toBe(500)
+  })
 })
 
 describe('DELETE /api/tags/:id', () => {
@@ -154,5 +179,22 @@ describe('DELETE /api/tags/:id', () => {
 
     const res = await deleteTag(idReq('DELETE', 't1'), { params: Promise.resolve({ id: 't1' }) })
     expect(res.status).toBe(403)
+  })
+
+  it('returns 404 for unknown tag', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockTag.findUnique.mockResolvedValue(null)
+
+    const res = await deleteTag(idReq('DELETE', 'nope'), { params: Promise.resolve({ id: 'nope' }) })
+    expect(res.status).toBe(404)
+  })
+
+  it('returns 500 on DB error during delete', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockTag.findUnique.mockResolvedValue(SAMPLE_TAG as any)
+    mockTag.delete.mockRejectedValue(new Error('DB error'))
+
+    const res = await deleteTag(idReq('DELETE', 't1'), { params: Promise.resolve({ id: 't1' }) })
+    expect(res.status).toBe(500)
   })
 })

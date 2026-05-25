@@ -103,4 +103,25 @@ describe('POST /api/import', () => {
     await POST(makeReq({ title: 'New Doc', content: 'Content', authorEmail: 'bob@example.com' }))
     expect(mockPrisma.user.findUnique).toHaveBeenCalledWith({ where: { email: 'bob@example.com' } })
   })
+
+  it('returns 200 skipped:true on P2002 slug race condition', async () => {
+    const p2002 = Object.assign(new Error('unique constraint'), { code: 'P2002' })
+    mockPrisma.$transaction.mockRejectedValue(p2002)
+    mockPrisma.article.findFirst
+      .mockResolvedValueOnce(null)                     // existence check passes
+      .mockResolvedValueOnce(SAMPLE_ARTICLE as never)  // post-P2002 duplicate lookup
+
+    const res = await POST(makeReq({ title: 'Unique Article', content: 'Content here' }))
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.skipped).toBe(true)
+  })
+
+  it('returns 500 on unexpected transaction error', async () => {
+    mockPrisma.$transaction.mockRejectedValue(new Error('DB crashed'))
+
+    const res = await POST(makeReq({ title: 'Some Title', content: 'Some content' }))
+    expect(res.status).toBe(500)
+    expect((await res.json()).error).toBe('Internal server error')
+  })
 })

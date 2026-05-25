@@ -9,6 +9,7 @@ vi.mock('bcryptjs', () => ({ hash: vi.fn(), compare: vi.fn() }))
 import { POST as register } from '@/app/api/auth/register/route'
 import { POST as login } from '@/app/api/auth/login/route'
 import { GET as me } from '@/app/api/auth/me/route'
+import { POST as logout } from '@/app/api/auth/logout/route'
 import { prisma } from '@/lib/prisma'
 import { getSession } from '@/lib/auth'
 import { hash, compare } from 'bcryptjs'
@@ -36,7 +37,7 @@ function req(body?: unknown) {
 }
 
 function mockSession(user?: typeof SAMPLE_USER) {
-  return { user, save: vi.fn().mockResolvedValue(undefined) } as any
+  return { user, save: vi.fn().mockResolvedValue(undefined), destroy: vi.fn() } as any
 }
 
 // ── register ────────────────────────────────────────────────────────────────
@@ -77,6 +78,16 @@ describe('POST /api/auth/register', () => {
 
   it('returns 400 when name is missing', async () => {
     const res = await register(req({ email: 'alice@test.com', password: 'password123' }))
+    expect(res.status).toBe(400)
+  })
+
+  it('returns 400 for malformed JSON body', async () => {
+    const malformed = new Request('http://localhost', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: 'not { valid } json',
+    })
+    const res = await register(malformed)
     expect(res.status).toBe(400)
   })
 })
@@ -121,6 +132,16 @@ describe('POST /api/auth/login', () => {
     const res = await login(req({}))
     expect(res.status).toBe(400)
   })
+
+  it('returns 400 for malformed JSON body', async () => {
+    const malformed = new Request('http://localhost', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: 'not { valid } json',
+    })
+    const res = await login(malformed)
+    expect(res.status).toBe(400)
+  })
 })
 
 // ── me ───────────────────────────────────────────────────────────────────────
@@ -143,5 +164,50 @@ describe('GET /api/auth/me', () => {
 
     const res = await me(new Request('http://localhost'))
     expect(res.status).toBe(401)
+  })
+})
+
+// ── logout ───────────────────────────────────────────────────────────────────
+
+describe('POST /api/auth/logout', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('destroys session and returns 200', async () => {
+    const session = mockSession(SAMPLE_USER)
+    mockGetSession.mockResolvedValue(session)
+
+    const res = await logout()
+    expect(res.status).toBe(200)
+    expect(session.destroy).toHaveBeenCalled()
+  })
+})
+
+// ── edge cases: 500 error paths ──────────────────────────────────────────────
+
+describe('POST /api/auth/register — DB error', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('returns 500 when prisma.user.create throws', async () => {
+    mockUser.findUnique.mockResolvedValue(null)
+    mockHash.mockResolvedValue('hashed' as never)
+    mockUser.create.mockRejectedValue(new Error('DB down'))
+
+    const res = await register(req({ name: 'Alice', email: 'alice@test.com', password: 'password123' }))
+    expect(res.status).toBe(500)
+    expect((await res.json()).error).toBeDefined()
+  })
+})
+
+describe('POST /api/auth/login — session error', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('returns 500 when session.save throws', async () => {
+    const brokenSession = { user: undefined, save: vi.fn().mockRejectedValue(new Error('session error')), destroy: vi.fn() }
+    mockGetSession.mockResolvedValue(brokenSession as any)
+    mockUser.findUnique.mockResolvedValue(SAMPLE_USER as any)
+    mockCompare.mockResolvedValue(true as never)
+
+    const res = await login(req({ email: 'alice@test.com', password: 'password123' }))
+    expect(res.status).toBe(500)
   })
 })

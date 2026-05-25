@@ -18,6 +18,7 @@ import { getSession, requireRole } from '@/lib/auth'
 
 const mockArticle = vi.mocked(prisma.article)
 const mockRevision = vi.mocked(prisma.revision)
+const mockArticleTag = vi.mocked(prisma.articleTag)
 const mockTx = vi.mocked(prisma.$transaction)
 const mockRequireRole = vi.mocked(requireRole)
 const mockGetSession = vi.mocked(getSession)
@@ -69,6 +70,15 @@ describe('GET /api/articles', () => {
     const res = await listArticles(new Request('http://localhost/api/articles'))
     expect(res.status).toBe(401)
   })
+
+  it('returns 500 on DB error', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockArticle.findMany.mockRejectedValue(new Error('DB down'))
+
+    const res = await listArticles(new Request('http://localhost/api/articles'))
+    expect(res.status).toBe(500)
+    expect((await res.json()).error).toBeDefined()
+  })
 })
 
 // ── POST /api/articles ───────────────────────────────────────────────────────
@@ -119,6 +129,71 @@ describe('POST /api/articles', () => {
       })
     )
     expect(res.status).toBe(400)
+  })
+
+  it('returns 400 for missing content', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockGetSession.mockResolvedValue(EDITOR_SESSION)
+
+    const res = await createArticle(
+      new Request('http://localhost/api/articles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Hello' }),
+      })
+    )
+    expect(res.status).toBe(400)
+  })
+
+  it('executes transaction body creating article and revision', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockGetSession.mockResolvedValue(EDITOR_SESSION)
+    mockTx.mockImplementation(async (fn: any) => fn(prisma))
+    mockArticle.create.mockResolvedValue(SAMPLE_ARTICLE as any)
+    mockRevision.create.mockResolvedValue({} as any)
+
+    const res = await createArticle(
+      new Request('http://localhost/api/articles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Hello World', content: '# Hello', tagIds: ['t1', 't2'] }),
+      })
+    )
+    expect(res.status).toBe(201)
+    expect(mockRevision.create).toHaveBeenCalled()
+    expect(mockArticle.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ tags: { create: [{ tagId: 't1' }, { tagId: 't2' }] } }) })
+    )
+  })
+
+  it('returns 409 on P2002 duplicate slug', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockGetSession.mockResolvedValue(EDITOR_SESSION)
+    mockTx.mockRejectedValue(Object.assign(new Error('unique'), { code: 'P2002' }))
+
+    const res = await createArticle(
+      new Request('http://localhost/api/articles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Hello World', content: '# Hello' }),
+      })
+    )
+    expect(res.status).toBe(409)
+  })
+
+  it('returns 500 on unexpected transaction error', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockGetSession.mockResolvedValue(EDITOR_SESSION)
+    mockTx.mockRejectedValue(new Error('Unexpected DB error'))
+
+    const res = await createArticle(
+      new Request('http://localhost/api/articles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'New Title', content: 'Body' }),
+      })
+    )
+    expect(res.status).toBe(500)
   })
 })
 
@@ -191,6 +266,49 @@ describe('PUT /api/articles/:id', () => {
     )
     expect(res.status).toBe(404)
   })
+
+  it('returns 400 for invalid PUT body (empty title)', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockGetSession.mockResolvedValue(EDITOR_SESSION)
+    mockArticle.findUnique.mockResolvedValue(SAMPLE_ARTICLE as any)
+
+    const res = await updateArticle(
+      idReq('PUT', 'a1', { title: '' }),
+      { params: Promise.resolve({ id: 'a1' }) }
+    )
+    expect(res.status).toBe(400)
+  })
+
+  it('executes transaction body writing revision and updating article', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockGetSession.mockResolvedValue(EDITOR_SESSION)
+    mockArticle.findUnique.mockResolvedValue(SAMPLE_ARTICLE as any)
+    mockTx.mockImplementation(async (fn: any) => fn(prisma))
+    mockRevision.create.mockResolvedValue({} as any)
+    mockArticleTag.deleteMany.mockResolvedValue({ count: 0 } as any)
+    mockArticle.update.mockResolvedValue({ ...SAMPLE_ARTICLE, title: 'Updated' } as any)
+
+    const res = await updateArticle(
+      idReq('PUT', 'a1', { title: 'Updated', content: '# Updated', tagIds: ['t1'] }),
+      { params: Promise.resolve({ id: 'a1' }) }
+    )
+    expect(res.status).toBe(200)
+    expect(mockRevision.create).toHaveBeenCalled()
+    expect(mockArticleTag.deleteMany).toHaveBeenCalled()
+  })
+
+  it('returns 500 on transaction failure', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockGetSession.mockResolvedValue(EDITOR_SESSION)
+    mockArticle.findUnique.mockResolvedValue(SAMPLE_ARTICLE as any)
+    mockTx.mockRejectedValue(new Error('DB error'))
+
+    const res = await updateArticle(
+      idReq('PUT', 'a1', { title: 'Updated', content: '# Updated' }),
+      { params: Promise.resolve({ id: 'a1' }) }
+    )
+    expect(res.status).toBe(500)
+  })
 })
 
 // ── DELETE /api/articles/:id ─────────────────────────────────────────────────
@@ -225,5 +343,15 @@ describe('DELETE /api/articles/:id', () => {
 
     const res = await deleteArticle(idReq('DELETE', 'nope'), { params: Promise.resolve({ id: 'nope' }) })
     expect(res.status).toBe(404)
+  })
+
+  it('returns 500 on DB error during delete', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockGetSession.mockResolvedValue(ADMIN_SESSION)
+    mockArticle.findUnique.mockResolvedValue(SAMPLE_ARTICLE as any)
+    mockArticle.delete.mockRejectedValue(new Error('DB error'))
+
+    const res = await deleteArticle(idReq('DELETE', 'a1'), { params: Promise.resolve({ id: 'a1' }) })
+    expect(res.status).toBe(500)
   })
 })

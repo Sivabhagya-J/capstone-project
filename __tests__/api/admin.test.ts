@@ -50,6 +50,14 @@ describe('GET /api/admin/users', () => {
     const res = await listUsers(new Request('http://localhost/api/admin/users'))
     expect(res.status).toBe(403)
   })
+
+  it('returns 500 on DB error', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockUser.findMany.mockRejectedValue(new Error('DB down'))
+
+    const res = await listUsers(new Request('http://localhost/api/admin/users'))
+    expect(res.status).toBe(500)
+  })
 })
 
 describe('PATCH /api/admin/users/:id', () => {
@@ -98,5 +106,15 @@ describe('PATCH /api/admin/users/:id', () => {
 
     const res = await updateRole(idReq('u2', { role: 'editor' }), { params: Promise.resolve({ id: 'u2' }) })
     expect(res.status).toBe(403)
+  })
+
+  it('returns 500 on DB error during update', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockGetSession.mockResolvedValue(ADMIN_SESSION)
+    mockUser.findUnique.mockResolvedValue(SAMPLE_USER as any)
+    mockUser.update.mockRejectedValue(new Error('DB error'))
+
+    const res = await updateRole(idReq('u2', { role: 'editor' }), { params: Promise.resolve({ id: 'u2' }) })
+    expect(res.status).toBe(500)
   })
 })

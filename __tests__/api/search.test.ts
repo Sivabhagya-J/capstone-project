@@ -50,4 +50,12 @@ describe('GET /api/search', () => {
     const res = await search(new Request('http://localhost/api/search?q=hello'))
     expect(res.status).toBe(401)
   })
+
+  it('returns 500 on DB error', async () => {
+    mockRequireRole.mockResolvedValue(null)
+    mockQueryRaw.mockRejectedValue(new Error('DB down'))
+
+    const res = await search(new Request('http://localhost/api/search?q=hello'))
+    expect(res.status).toBe(500)
+  })
 })
