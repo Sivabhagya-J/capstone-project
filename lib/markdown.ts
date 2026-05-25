@@ -75,6 +75,12 @@ function inl(s: string): string {
   r = r.replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
   r = r.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
   r = r.replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
-  r = r.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>')
+  r = r.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, href) => {
+    const h = href.trim()
+    // Allow only relative paths and safe absolute protocols; block javascript:, data:, vbscript:, etc.
+    const safe = /^https?:\/\//i.test(h) || /^[/#]/.test(h)
+    if (!safe) return text
+    return `<a href="${h.replace(/"/g, '&quot;')}">${text}</a>`
+  })
   return r
 }

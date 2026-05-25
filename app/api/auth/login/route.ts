@@ -3,8 +3,20 @@ import { compare } from 'bcryptjs'
 import { prisma } from '@/lib/prisma'
 import { getSession } from '@/lib/auth'
 import { LoginSchema } from '@/lib/validators'
+import { checkRateLimit } from '@/lib/rateLimit'
 
 export async function POST(req: Request) {
+  const ip =
+    req.headers.get('x-forwarded-for')?.split(',')[0].trim() ??
+    req.headers.get('x-real-ip') ??
+    'unknown'
+  if (!checkRateLimit(`login:${ip}`, 10, 60_000)) {
+    return NextResponse.json(
+      { error: 'Too many login attempts. Please try again later.' },
+      { status: 429 }
+    )
+  }
+
   const body = await req.json().catch(() => null)
   const parsed = LoginSchema.safeParse(body)
   if (!parsed.success) {

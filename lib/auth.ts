@@ -15,6 +15,10 @@ export interface SessionData {
   user?: SessionUser
 }
 
+if (process.env.NODE_ENV === 'production' && !process.env.NEXTAUTH_SECRET) {
+  throw new Error('NEXTAUTH_SECRET environment variable must be set in production')
+}
+
 const SESSION_OPTIONS = {
   password: process.env.NEXTAUTH_SECRET ?? 'dev-secret-must-be-at-least-32-chars!!',
   cookieName: 'teamwiki-session',

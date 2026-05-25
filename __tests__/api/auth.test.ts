@@ -5,6 +5,10 @@ vi.mock('@/lib/prisma', () => ({
   prisma: { user: { findUnique: vi.fn(), create: vi.fn() } },
 }))
 vi.mock('bcryptjs', () => ({ hash: vi.fn(), compare: vi.fn() }))
+vi.mock('@/lib/rateLimit', () => ({ checkRateLimit: vi.fn().mockReturnValue(true) }))
+
+import { checkRateLimit } from '@/lib/rateLimit'
+const mockRateLimit = vi.mocked(checkRateLimit)
 
 import { POST as register } from '@/app/api/auth/register/route'
 import { POST as login } from '@/app/api/auth/login/route'
@@ -131,6 +135,12 @@ describe('POST /api/auth/login', () => {
   it('returns 400 for missing fields', async () => {
     const res = await login(req({}))
     expect(res.status).toBe(400)
+  })
+
+  it('returns 429 when rate limit is exceeded', async () => {
+    mockRateLimit.mockReturnValueOnce(false)
+    const res = await login(req({ email: 'a@b.com', password: 'password123' }))
+    expect(res.status).toBe(429)
   })
 
   it('returns 400 for malformed JSON body', async () => {

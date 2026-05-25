@@ -140,9 +140,42 @@ describe('renderMarkdown', () => {
     expect(renderMarkdown('')).toContain('<p class="spacer">&nbsp;</p>')
   })
 
-  it('renders hyperlinks', () => {
+  it('renders https hyperlinks', () => {
     const result = renderMarkdown('[click here](https://example.com)')
     expect(result).toContain('<a href="https://example.com">click here</a>')
+  })
+
+  it('renders http hyperlinks', () => {
+    const result = renderMarkdown('[docs](http://example.com/page)')
+    expect(result).toContain('<a href="http://example.com/page">docs</a>')
+  })
+
+  it('renders relative links starting with /', () => {
+    const result = renderMarkdown('[home](/articles)')
+    expect(result).toContain('<a href="/articles">home</a>')
+  })
+
+  it('renders anchor links starting with #', () => {
+    const result = renderMarkdown('[section](#section-1)')
+    expect(result).toContain('<a href="#section-1">section</a>')
+  })
+
+  it('strips javascript: links to prevent XSS', () => {
+    const result = renderMarkdown('[xss](javascript:alert(1))')
+    expect(result).not.toContain('<a href="javascript:')
+    expect(result).not.toContain('<a ')
+    expect(result).toContain('xss')
+  })
+
+  it('strips data: links to prevent XSS', () => {
+    const result = renderMarkdown('[xss](data:text/html,<script>alert(1)</script>)')
+    expect(result).not.toContain('<a href="data:')
+  })
+
+  it('escapes double quotes in href to prevent attribute injection', () => {
+    const result = renderMarkdown('[x](https://example.com/"onmouseover="alert(1))')
+    expect(result).not.toContain('"onmouseover=')
+    expect(result).toContain('&quot;')
   })
 
   it('renders plain paragraph', () => {

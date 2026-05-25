@@ -6,7 +6,9 @@ import { useRouter, useSearchParams } from 'next/navigation'
 export default function LoginPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const from = searchParams.get('from') ?? '/articles'
+  const rawFrom = searchParams.get('from') ?? ''
+  // Only allow same-origin redirects: must start with / but not // (protocol-relative URL)
+  const from = rawFrom.startsWith('/') && !rawFrom.startsWith('//') ? rawFrom : '/articles'
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -96,9 +98,11 @@ export default function LoginPage() {
           </Link>
         </p>
 
-        <p className="mt-3 text-xs text-gray-400 text-center">
-          Demo: alice@example.com / password123
-        </p>
+        {process.env.NODE_ENV !== 'production' && (
+          <p className="mt-3 text-xs text-gray-400 text-center">
+            Dev: alice@example.com / password123
+          </p>
+        )}
       </div>
     </div>
   )
