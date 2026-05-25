@@ -55,8 +55,19 @@ my-capstone/
 │   │   │   ├── route.ts                  # GET, POST
 │   │   │   └── [id]/
 │   │   │       └── route.ts              # PUT, DELETE
+│   │   ├── import/
+│   │   │   └── route.ts              # POST — admin MCP bulk import (idempotent)
+│   │   ├── admin/
+│   │   │   └── users/
+│   │   │       ├── route.ts          # GET user list
+│   │   │       └── [id]/
+│   │   │           └── route.ts      # PATCH role
 │   │   └── auth/
 │   │       ├── login/
+│   │       │   └── route.ts
+│   │       ├── register/
+│   │       │   └── route.ts
+│   │       ├── logout/
 │   │       │   └── route.ts
 │   │       └── me/
 │   │           └── route.ts
@@ -74,7 +85,9 @@ my-capstone/
 ├── lib/
 │   ├── prisma.ts                         # singleton PrismaClient (global cache)
 │   ├── auth.ts                           # getSession(), requireRole()
-│   └── markdown.ts                       # server-side Markdown → HTML
+│   ├── markdown.ts                       # server-side Markdown → HTML (XSS-safe)
+│   ├── validators.ts                     # Zod schemas for all input bodies
+│   └── rateLimit.ts                      # sliding-window rate limiter (in-process Map)
 ├── prisma/
 │   ├── schema.prisma
 │   ├── migrations/
@@ -82,6 +95,9 @@ my-capstone/
 ├── __tests__/
 │   ├── api/
 │   │   ├── articles.test.ts
+│   │   ├── auth.test.ts
+│   │   ├── admin.test.ts
+│   │   ├── import.test.ts
 │   │   ├── search.test.ts
 │   │   └── tags.test.ts
 │   ├── components/
@@ -94,11 +110,24 @@ my-capstone/
 │       ├── login.spec.ts
 │       ├── create-article.spec.ts
 │       └── search.spec.ts
+├── docs/
+│   ├── API.md                            # full endpoint reference
+│   ├── SPEC.md                           # formal specification
+│   ├── SECURITY-AUDIT.md                 # audit findings (9 items, 6 fixed)
+│   └── import-samples/                   # demo .md files for MCP import
+├── .claude/
+│   └── commands/
+│       ├── add-feature.md                # /add-feature <resource> [parent]
+│       ├── deploy-check.md               # /deploy-check
+│       └── security-scan.md              # /security-scan
+├── .github/
+│   └── workflows/
+│       └── ci.yml                        # test → build, security (parallel)
 ├── .env                                  # local only, git-ignored
 ├── .env.example
-├── next.config.ts
+├── next.config.ts                        # 6 security headers (CSP, HSTS, …)
 ├── tsconfig.json
-├── vitest.config.ts
+├── vitest.config.ts                      # coverage thresholds ≥80%
 └── package.json
 ```
 
@@ -409,9 +438,96 @@ npm run start          # next start (serves production build, port 3000)
 
 GitHub Actions CI order: `tsc --noEmit` → `eslint` → `vitest run` → `next build` → `npm audit --audit-level=high` → deploy.
 
+CI configuration: `.github/workflows/ci.yml` — three jobs: `test` (lint + type-check + coverage), `build` (needs test), `security` (npm audit, runs independently).
+
 ---
 
-## 8. MCP Integration
+## 8. Security Patterns
+
+These are enforced throughout the codebase. Do not regress them when adding features.
+
+### Rate limiting
+
+`lib/rateLimit.ts` exports `checkRateLimit(key, limit, windowMs): boolean`. Call it before any auth logic in auth-adjacent routes:
+
+```typescript
+const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? 'unknown'
+if (!checkRateLimit(`login:${ip}`, 10, 60_000)) {
+  return NextResponse.json({ error: 'Too many login attempts...' }, { status: 429 })
+}
+```
+
+Current limits: login 10/min, register 5/10min. The Map is per-process — replace with Redis for multi-instance deployments.
+
+### XSS prevention in Markdown
+
+`lib/markdown.ts` `renderMarkdown()` whitelists link protocols. Only `http://`, `https://`, `/`, and `#` are rendered as `<a>` tags. All other schemes (`javascript:`, `data:`, etc.) are stripped to plain text. Double quotes in hrefs are entity-encoded to `&quot;`.
+
+```typescript
+// The safe pattern — do not simplify:
+r = r.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, text, href) => {
+  const h = href.trim()
+  const safe = /^https?:\/\//i.test(h) || /^[/#]/.test(h)
+  if (!safe) return text
+  return `<a href="${h.replace(/"/g, '&quot;')}">${text}</a>`
+})
+```
+
+### Production secret guard
+
+`lib/auth.ts` throws at module load time in production if `NEXTAUTH_SECRET` is absent. This makes misconfiguration immediately visible rather than silently falling back to a known-value secret.
+
+### Session cookie options
+
+`httpOnly: true`, `secure: true` in production, `sameSite: 'lax'`. Do not loosen these.
+
+### Security headers
+
+`next.config.ts` sets all six headers for every route:
+
+| Header | Value |
+|---|---|
+| `X-Frame-Options` | `DENY` |
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Content-Security-Policy` | `default-src 'self'; …` |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=(), payment=()` |
+
+### Open redirect
+
+After login, `?from=` is validated: must start with `/` and must not start with `//`. Falls back to `/articles`.
+
+### Password and role field safety
+
+- `password` is never selected in Prisma queries that feed API responses.
+- `role` is never accepted from request bodies except `PATCH /api/admin/users/[id]`, where it is validated against the `Role` enum.
+
+Full audit record: `docs/SECURITY-AUDIT.md`.
+
+---
+
+## 9. Claude Code Slash Commands
+
+Three project-specific commands live in `.claude/commands/`. Invoke with `/command-name` in Claude Code.
+
+### `/deploy-check`
+
+Runs a 13-step pre-deployment checklist: npm install, Prisma generate + migrate status, TypeScript, lint, test coverage (80% thresholds), next build, npm audit, secret scan, env var documentation, security headers, API auth coverage, debug artifacts, demo credentials gate.
+
+### `/security-scan`
+
+Full security audit across 10 categories: API auth/authz, password exposure, Zod validation coverage, SQL injection ($queryRaw patterns), XSS (Markdown href handling), session secrets, rate limiting, open redirect, security headers, middleware coverage. Produces a severity-sorted findings table.
+
+### `/add-feature <resource-name> [parent-resource]`
+
+Scaffolds a new resource end-to-end in 8 steps: confirms the plan, adds a Prisma model + migration, appends Zod validators, creates the collection route (`GET`, `POST`), creates the single-item route (`GET`, `PUT`, `DELETE` with ownership), writes integration tests (all required cases + 2 edge cases), optionally creates a React card component, and runs `tsc --noEmit && npm test`.
+
+Examples: `/add-feature bookmarks`, `/add-feature comments article`
+
+---
+
+## 10. MCP Integration
 
 TeamWiki uses the **Filesystem MCP server** to bulk-import existing Markdown documents into the database. This covers the "team migrating from a file-based wiki" use case — triggered from Claude Code, not from the UI.
 
